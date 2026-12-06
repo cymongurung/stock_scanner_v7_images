@@ -21,6 +21,34 @@
     return `<div class="x-pbox"><b>Extra ${p.pct}% OFF</b><strong>${money(p.fin)}</strong>price after discount${diff}</div>`;
   }
 
+  /* ---------- fixtures (from fixture-data.js) ---------- */
+  const fix = new Map();
+  (window.FIXTURE_ROWS || []).forEach(r => {
+    const v = { fx: String(r[2]).split(/\s*;\s*/).filter(Boolean), sc: r[3], oh: r[4] };
+    if (r[0]) fix.set(r[0], v);
+    if (r[1]) fix.set(r[1], v);
+  });
+  const fixFor = x => fix.get(z(x.barcode)) || fix.get(z(x.productId)) || null;
+  const fxSort = (a, b) => (+a) - (+b) || String(a).localeCompare(b);
+  const ownFx = x => { const f = fixFor(x); return f ? f.fx.slice().sort(fxSort) : []; };
+  function fixStyle(x) {                              // fixtures of every size of this style
+    const s = new Set();
+    (x.vpn ? byVpn(x.vpn) : [x]).forEach(i => ownFx(i).forEach(n => s.add(n)));
+    return [...s].sort(fxSort);
+  }
+  function fBox(x) {
+    const f = fixFor(x), own = ownFx(x), others = fixStyle(x).filter(n => !own.includes(n));
+    if (!own.length && !others.length) return "";
+    return `<div class="x-fixbox"><b>Fixture</b>` +
+      (own.length ? `<div>${own.map(n => `<span class="x-fx">${esc(n)}</span>`).join("")}</div><small>Stock take: scanned ${f.sc} - on hand ${f.oh}</small>`
+                  : `<small>This size is not in the fixture list</small>`) +
+      (others.length ? `<small>Other sizes of this style: ${esc(others.join(", "))}</small>` : "") + `</div>`;
+  }
+  function fLine(x, union) {
+    const a = union ? fixStyle(x) : ownFx(x);
+    return a.length ? `<small class="x-fixline">Fixture ${esc(a.join(", "))}</small>` : "";
+  }
+
   /* ---------- photos ---------- */
   const imgMap = new Map();
   const BASE = "https://www.thedealoutlet.com/dw/image/v2/BGBX_PRD/on/demandware.static/-/Sites-thedealoutlet-master-catalog/default/images/";
@@ -81,6 +109,9 @@
 .x-link{display:inline-block;margin:6px 8px 0 0;padding:8px 12px;border:1px solid #d9dde3;border-radius:10px;color:#175cd3;text-decoration:none;font-size:14px;background:#fff}
 .x-promo{display:flex;flex-direction:column;align-items:flex-end;color:#b42318;font-size:12.5px;line-height:1.25}.x-promo b{font-weight:800}
 .x-pbox{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff4ed;border:1px solid #f9c9a6;color:#93370d;font-size:13px}
+.x-fixbox{margin-top:10px;padding:8px 10px;border-radius:10px;background:#eef4ff;border:1px solid #c7d7fe;color:#1d3a8a;font-size:13px}
+.x-fixbox small{display:block;margin-top:3px}.x-fx{display:inline-block;background:#1d4ed8;color:#fff;border-radius:8px;padding:2px 10px;margin:4px 6px 0 0;font-weight:700;font-size:15px}
+.x-fixline{display:block;font-size:12px;color:#1d4ed8;margin-top:2px}
 .x-pbox b{display:block}.x-pbox strong{display:block;font-size:18px;color:#b42318}
 .kw-item:has(.x-th),.select-match:has(.x-th){display:flex!important;align-items:center}
 .kw-item:has(.x-th) .kw-main{flex:1;min-width:0;text-align:left}
@@ -101,6 +132,8 @@
     card.dataset.xd = "1";
     const p = promoFor(x), m = card.querySelector(".metrics .metric");
     if (p && m) m.insertAdjacentHTML("beforeend", pBox(p, x));
+    const mt = card.querySelector(".metrics"), fb = fBox(x);
+    if (mt && fb) mt.insertAdjacentHTML("afterend", fb);
     const det = card.querySelector(".details"), ph = photo(x, "x-lg");
     if (det && ph) det.insertAdjacentHTML("afterend", `<div class="x-photo-wrap">${ph}<div><a class="x-link" target="_blank" rel="noopener" href="${gUrl(x.brand, x.vpn || x.productId)}">Find photos on Google</a></div></div>`);
   }
@@ -116,7 +149,7 @@
       if (p) b.insertAdjacentHTML("beforeend", pSide(p));
     });
   }
-  function dKw(root, getItems) {                     // keyword search + Analyze Data lists
+  function dKw(root, getItems, union) {                     // keyword search + Analyze Data lists
     if (!root || !root.querySelector(".details.kw-list .kw-item[data-i]:not([data-xd])")) return;
     const items = getItems();
     root.querySelectorAll(".details.kw-list .kw-item[data-i]:not([data-xd])").forEach(b => {
@@ -124,6 +157,8 @@
       const x = items[+b.dataset.i];
       if (!x || !b.textContent.includes(x.description || x.productId)) return;
       const t = photo(x, "x-th"), p = promoFor(x), s = b.querySelector(".kw-side");
+      const k = b.querySelector(".kw-main"), fl = fLine(x, union);
+      if (k && fl) k.insertAdjacentHTML("beforeend", fl);
       if (t) b.insertAdjacentHTML("afterbegin", t);
       if (p && s) s.insertAdjacentHTML("beforeend", pSide(p));
     });
@@ -148,12 +183,12 @@
     raf = 0;
     try {
       dProduct(); dMulti();
-      dKw($("resultArea"), kwItems);
-      dKw($("analyzeResult"), () => analyzeRows.slice(0, analyzeLimit).map(r => r.item));
+      dKw($("resultArea"), kwItems, false);
+      dKw($("analyzeResult"), () => analyzeRows.slice(0, analyzeLimit).map(r => r.item), !!($("anGroup") && $("anGroup").checked));
       dRep();
     } catch (e) { console.error("extras.js:", e); }
   }
   const sched = () => { if (!raf) raf = requestAnimationFrame(run); };
   ["resultArea", "analyzeResult", "rpResult"].forEach(id => { const el = $(id); if (el) new MutationObserver(sched).observe(el, { childList: true, subtree: true }); });
-  window.XTRAS = { promoFor, cands, z, imgMap, pBox, pSide };
+  window.XTRAS = { promoFor, cands, z, imgMap, pBox, pSide, fixFor, fBox, fLine, fixStyle };
 })();
