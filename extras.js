@@ -190,5 +190,5 @@
   }
   const sched = () => { if (!raf) raf = requestAnimationFrame(run); };
   ["resultArea", "analyzeResult", "rpResult"].forEach(id => { const el = $(id); if (el) new MutationObserver(sched).observe(el, { childList: true, subtree: true }); });
-  window.XTRAS = { promoFor, cands, z, imgMap, pBox, pSide, fixFor, fBox, fLine, fixStyle };
+  window.XTRAS = { promoFor, cands, z, imgMap, pBox, pSide, fixFor, fBox, fLine, fixStyle, photo, byVpn, ownFx };
 })();
