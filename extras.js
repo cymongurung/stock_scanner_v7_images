@@ -13,12 +13,18 @@
     if (r[0]) promo.set(r[0], v);
     if (r[1]) promo.set(r[1], v);
   });
-  const promoFor = x => promo.get(z(x.barcode)) || promo.get(z(x.productId)) || null;
-  const pSide = p => `<span class="x-promo"><b>Extra ${p.pct}% OFF</b><span>${money(p.fin)}</span></span>`;
+  const promoFor = x => {
+    const v = promo.get(z(x.barcode)) || promo.get(z(x.productId));
+    if (!v) return null;
+    if (v.orig > 0) return v;                              // file has its own price
+    const r = nz(x.retailPrice);                           // no price in file: use the stock file's retail price
+    return { pct: v.pct, orig: r, fin: r > 0 ? Math.round(r * (1 - v.pct / 100) * 100) / 100 : 0 };
+  };
+  const pSide = p => `<span class="x-promo"><b>Extra ${p.pct}% OFF</b>${p.fin > 0 ? `<span>${money(p.fin)}</span>` : ""}</span>`;
   function pBox(p, x) {
     const diff = Math.abs(nz(x.retailPrice) - p.orig) > 0.5
       ? `<small> (discount file price ${money(p.orig)})</small>` : "";
-    return `<div class="x-pbox"><b>Extra ${p.pct}% OFF</b><strong>${money(p.fin)}</strong>price after discount${diff}</div>`;
+    return `<div class="x-pbox"><b>Extra ${p.pct}% OFF</b>${p.fin > 0 ? `<strong>${money(p.fin)}</strong>price after discount${diff}` : ""}</div>`;
   }
 
   /* ---------- fixtures (from fixture-data.js) ---------- */
