@@ -141,7 +141,8 @@
     const mt = card.querySelector(".metrics"), fb = fBox(x);
     if (mt && fb) mt.insertAdjacentHTML("afterend", fb);
     const det = card.querySelector(".details"), ph = photo(x, "x-lg");
-    if (det && ph) det.insertAdjacentHTML("afterend", `<div class="x-photo-wrap">${ph}<div><a class="x-link" target="_blank" rel="noopener" href="${gUrl(x.brand, x.vpn || x.productId)}">Find photos on Google</a></div></div>`);
+    card.__x = x;                                      // share.js reads this to know which item the card shows
+    if (det) det.insertAdjacentHTML("afterend", `<div class="x-photo-wrap">${ph}<div>${ph ? `<a class="x-link" target="_blank" rel="noopener" href="${gUrl(x.brand, x.vpn || x.productId)}">Find photos on Google</a>` : ""}<button type="button" class="x-link x-share">📤 Share on WhatsApp</button></div></div>`);
   }
   function dMulti() {                                // Scanner page: "Multiple matches" buttons
     const btns = [...document.querySelectorAll("#resultArea .select-match:not([data-xd])")];
