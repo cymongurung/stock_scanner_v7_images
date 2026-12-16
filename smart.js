@@ -33,8 +33,8 @@
   function parse(q, ctx) {
     let s = " " + String(q || "").toLowerCase().replace(/[’']s\b/g, "s").replace(/[,;!?]/g, " ")
       .replace(/\bt[\s-]?shirts?\b|\btee shirts?\b/g, "t-shirt").replace(/\b(?:mens|man|male)\b/g, "men")
-      .replace(/\b(?:womens|woman|ladies|lady|female)\b/g, "women").replace(/\s+/g, " ") + " ";
-    const sp = { size: null, minP: null, maxP: null, disc: false, pct: null, promoOnly: false, stock: "in", brands: [], depts: [], colors: [], words: [], fixture: null, top: null, sort: null };
+      .replace(/\b(?:womens|woman|ladies|lady|female)\b/g, "women").replace(/([a-z0-9])_([a-z0-9])/g, "$1-$2").replace(/\s+/g, " ") + " ";
+    const sp = { size: null, minP: null, maxP: null, disc: false, pct: null, promoOnly: false, stock: "in", brands: [], depts: [], colors: [], words: [], codes: [], fixture: null, top: null, sort: null };
     const eat = (re, fn) => { s = s.replace(re, function () { fn.apply(null, arguments); return " "; }); };
     eat(/\b(?:sort(?:ed)?|order(?:ed)?)\s+by\s+fixtures?(?:\s+(?:no|number))?\b/, () => { sp.sort = "fixture"; });
     eat(/\b(?:sort(?:ed)?|order(?:ed)?)\s+by\s+sizes?\b|\bby\s+sizes?\b|\bsize\s+order\b/, () => { sp.sort = "size"; });
@@ -82,6 +82,7 @@
     }));
     s.split(" ").filter(Boolean).forEach(t => {
       if (COLOR_OF[t]) { if (!sp.colors.includes(COLOR_OF[t])) sp.colors.push(COLOR_OF[t]); return; }
+      if (/^\d{8,}$/.test(t)) { const c = t.replace(/^0+/, ""); if (c && !sp.codes.includes(c)) sp.codes.push(c); return; }
       if (/^\d+$/.test(t)) {                               // bare number
         if (!sp.size && +t >= 30 && +t <= 52) sp.size = { v: t };
         else if (t.length >= 4) sp.words.push(t);
@@ -90,6 +91,7 @@
       if (STOP.has(t) || t.length < 2) return;
       const w = sing(t); if (!sp.words.includes(w)) sp.words.push(w);
     });
+    if (sp.codes.length) sp.stock = "all";               // looking for one exact item: show it even when stock is 0
     return sp;
   }
 
@@ -113,6 +115,7 @@
       if (sp.stock === "in" && soh <= 0) return;
       if (sp.stock === "low" && !(soh >= 1 && soh <= 2)) return;
       if (sp.stock === "out" && soh > 0) return;
+      if (sp.codes.length && !sp.codes.some(c => c === X.z(x.productId) || c === X.z(x.barcode))) return;
       if (sp.size && !sizeOk(sp.size, x)) return;
       const pr = X.promoFor(x), retail = nz(x.retailPrice), eff = sp.disc && pr ? pr.fin : retail;
       if (sp.minP != null && eff < sp.minP) return;
@@ -178,6 +181,7 @@
     sp.depts.forEach(d => c.push(["dept", d, cap(d)]));
     sp.colors.forEach(v => c.push(["color", v, "Colour: " + v]));
     sp.words.forEach(w => c.push(["word", w, "Word: " + w]));
+    sp.codes.forEach(v => c.push(["code", v, "Code " + v]));
     if (sp.fixture != null) c.push(["fixture", "", "Fixture " + sp.fixture]);
     if (sp.group) c.push(["group", "", "Grouped by fixture"]);
     if (sp.sort) c.push(["sort", "", SORT_LABEL[sp.sort]]);
@@ -189,7 +193,7 @@
     else if (k === "promo") sp.promoOnly = false; else if (k === "stock") sp.stock = "all";
     else if (k === "brand") sp.brands = sp.brands.filter(b => b !== v); else if (k === "dept") sp.depts = sp.depts.filter(d => d !== v);
     else if (k === "color") sp.colors = sp.colors.filter(c => c !== v); else if (k === "word") sp.words = sp.words.filter(w => w !== v);
-    else if (k === "fixture") sp.fixture = null; else if (k === "group") sp.group = null; else if (k === "sort") sp.sort = null; else if (k === "top") sp.top = null;
+    else if (k === "code") sp.codes = sp.codes.filter(c => c !== v); else if (k === "fixture") sp.fixture = null; else if (k === "group") sp.group = null; else if (k === "sort") sp.sort = null; else if (k === "top") sp.top = null;
   }
   let spec = null, ans = null, limit = 30, ctxSrc = null, ctx = null;
   function getCtx() {
@@ -243,15 +247,18 @@
   }
   function mount() {
     const card = document.querySelector(".scanner-card"); if (!card || $("x-ask")) return;
-    const ex = ["fixture 390 under 100", "cheapest under 100 by fixture", "size 42 cheapest by fixture", "top 10 cheapest footwear", "45% off lacoste size 40"];
+    const ex = ["fixture 390 under 100", "cheapest under 100 by fixture", "versace pump", "1011378-1A00619", "033327279140"];
     card.insertAdjacentHTML("beforeend", `<div class="or"><span>OR ASK A QUESTION</span></div>
       <div class="search-row"><input id="x-ask" type="text" placeholder="e.g. size 42 black under 300" autocomplete="off"><button class="primary" id="x-askBtn">Ask</button><button class="secondary" id="x-mic" title="Speak" hidden>🎤</button></div>
       <div class="x-ex">${ex.map(e => `<span class="x-chip" data-ex="${esc(e)}">${esc(e)}</span>`).join("")}</div>
+      <div class="search-row" style="margin-top:8px"><button class="secondary" id="x-lens" style="flex:1">📷 Find by photo (Google Lens)</button></div>
+      <p class="hint">Customer has a photo? Tap the button, pick the photo, and look for the brand and a style code (like 1011378-1A00619) or a The Deal page (its address ends with the item code). Then type or paste that code in the box above.</p>
       <p class="hint">Works with: size, colour, brand, price (under / over / between), extra % off, in stock, top 10, cheapest, most sold, fixture number.</p>`);
     const st = document.createElement("style");
     st.textContent = ".x-chip{display:inline-block;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:999px;padding:3px 10px;margin:6px 6px 0 0;font-size:13px;cursor:pointer}.x-ex{margin-top:2px}.x-chip.on{background:#3730a3;color:#fff;border-color:#3730a3}.x-tools{margin-top:8px;font-size:13px;color:#475467}.x-fxh{margin:14px 0 4px;padding:7px 12px;background:#1d4ed8;color:#fff;border-radius:10px;font-weight:700}.x-fxh small{font-weight:400;opacity:.9;margin-left:8px}.x-fxb{display:inline-block;margin-top:3px;padding:1px 9px;border-radius:8px;background:#dbeafe;color:#1d3a8a;font-size:13px;font-weight:700}";
     document.head.appendChild(st);
     $("x-askBtn").onclick = () => ask();
+    $("x-lens").onclick = () => window.open("https://lens.google.com/", "_blank", "noopener");
     $("x-ask").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
     card.addEventListener("click", e => { const c = e.target.closest("[data-ex]"); if (c) { $("x-ask").value = c.dataset.ex; ask(); } });
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
