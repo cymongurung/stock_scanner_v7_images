@@ -43,7 +43,7 @@ self.addEventListener("fetch", e => {
     e.respondWith((async () => {
       const c = await caches.open(CACHE);
       try {
-        const res = await fetch(req);
+        const res = await fetch(req, {cache:"no-cache"});   // always ask GitHub for the newest file
         if (res.ok) c.put(req, res.clone());
         return res;
       } catch (err) {

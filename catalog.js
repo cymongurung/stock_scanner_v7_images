@@ -1,13 +1,14 @@
-/* catalog.js - pick items in the question-box results and make a 3 x 3 photo catalog.
-   1) adds a tick box on the left of every result,
+/* catalog.js - pick items anywhere in the app and make a 3 x 3 photo catalog.
+   1) adds a tick box on the left of every result (questions, keyword search, multiple matches,
+      Analyze Data, Replenishment) and an "Add to catalog" button on the item card,
    2) shows a "Make catalog" button (bottom right) when something is ticked,
-   3) opens the catalog pages: photo, price now, old price, name, code and sizes. Print = save as PDF.
-   Stock numbers and fixtures are never shown, because the catalog goes to customers.
+   3) opens the catalog pages: photo, price, name and code. Print = save as PDF.
+   Stock numbers, sizes and fixtures are never shown, because the catalog goes to customers.
    Load AFTER app.js, extras.js, smart.js and share.js. */
 (function () {
   "use strict";
   const X = window.XTRAS, S = window.SMART;
-  if (!X || !S || !S.current) return;
+  if (!X) return;
 
   // ---------- Settings you may want to change ----------
   const PER_PAGE = 9;                                 // 3 x 3
@@ -17,39 +18,60 @@
   const nz = v => Number(String(v == null ? "" : v).replace(/,/g, "")) || 0;
   const aed = n => "AED " + n.toLocaleString("en-AE", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 
-  /* ---------- 1. ticked items (kept when you ask another question) ---------- */
-  const picked = new Map();                           // key -> {p: product id, bc: barcode, v: vpn, bi: one size only}
+  /* ---------- 1. ticked items (kept when you search again or change page) ---------- */
+  // One card per style + colour (VPN), so ticking two sizes of the same shoe does not make two cards.
+  const picked = new Map();                           // key -> {p: product id, bc: barcode, v: vpn}
   const myPhotos = new Map();                         // key -> photo you added yourself (until the page is closed)
-  const keyOf = (x, bi) => !bi && x.vpn ? "v:" + x.vpn : "p:" + x.productId + "|" + x.barcode;
-  const rowItem = b => { const a = S.current(), g = a && a.flat[+b.dataset.s]; return g ? { x: g.rep, bi: a.byItem } : null; };
-  function setPick(r, on) {
-    const k = keyOf(r.x, r.bi);
-    if (on) picked.set(k, { p: r.x.productId, bc: r.x.barcode, v: r.x.vpn || "", bi: r.bi }); else picked.delete(k);
+  const AREAS = ["resultArea", "analyzeResult", "rpResult"];
+  const ROW = ".kw-item[data-s],.kw-item[data-i],.select-match[data-i],.rp-head[data-i]";
+  const keyOf = x => x.vpn ? "v:" + x.vpn : "p:" + x.productId + "|" + x.barcode;
+  function rowItem(b) {                               // which item does this row show?
+    if (b.dataset.s != null) { const a = S && S.current && S.current(), g = a && a.flat[+b.dataset.s]; return g && g.rep; }
+    const n = +b.dataset.i;
+    if (b.closest("#analyzeResult")) return analyzeRows[n] && analyzeRows[n].item;
+    if (b.matches(".select-match")) return findProduct($("searchInput").value)[n];
+    const small = b.querySelector("small"), t = small ? small.textContent.trim() : "";
+    if (b.matches(".rp-head")) { const m = t.match(/VPN\s+(.+)$/); return m && X.byVpn(m[1].trim())[0]; }
+    const id = t.split(" • ").pop();                  // keyword search: "BRAND • product id"
+    return inventory.find(i => i.productId === id);
   }
-  const rows = () => [...document.querySelectorAll("#resultArea .kw-item[data-s]")];
+  function setPick(x, on) {
+    if (on) picked.set(keyOf(x), { p: x.productId, bc: x.barcode, v: x.vpn || "" }); else picked.delete(keyOf(x));
+  }
+  const rowsIn = root => [...root.querySelectorAll(ROW)].map(b => ({ b, x: rowItem(b) })).filter(r => r.x);
 
-  function paint() {                                  // draw the tick boxes and the button
-    const list = rows();
+  function paintArea(root) {
+    const list = rowsIn(root);
     let on = 0;
-    list.forEach(b => {
-      const r = rowItem(b); if (!r) return;
+    list.forEach(({ b, x }) => {
       let c = b.querySelector(".ct-ck");
       if (!c) {
         c = document.createElement("span");
         c.className = "ct-ck"; c.tabIndex = 0;
         c.setAttribute("role", "checkbox"); c.setAttribute("aria-label", "Add to catalog");
-        b.insertBefore(c, b.firstChild);
+        b.classList.add("ct-row1");
       }
-      const is = picked.has(keyOf(r.x, r.bi)); if (is) on++;
+      if (b.firstChild !== c) b.insertBefore(c, b.firstChild);      // always first, before the photo
+      const is = picked.has(keyOf(x)); if (is) on++;
       c.setAttribute("aria-checked", is); b.classList.toggle("ct-on", is);
     });
-    const tools = document.querySelector("#resultArea .x-tools");
-    if (list.length && tools) {
-      let a = $("ct-all");
-      if (!a) { a = document.createElement("button"); a.id = "ct-all"; a.type = "button"; a.className = "secondary"; tools.insertAdjacentElement("afterend", a); }
+    const head = root.querySelector(".result-head");
+    if (list.length > 1 && head) {
+      let a = head.querySelector(".ct-all");
+      if (!a) { a = document.createElement("button"); a.type = "button"; a.className = "secondary ct-all"; head.appendChild(a); }
       const t = on === list.length ? `Untick these ${list.length}` : `Tick all ${list.length} shown`;
       if (a.textContent !== t) a.textContent = t;
     }
+    const share = root.querySelector(".result-card .x-share"), card = share && share.closest(".result-card");
+    if (card && card.__x) {                           // the big item card
+      let a = card.querySelector(".ct-add");
+      if (!a) { a = document.createElement("button"); a.type = "button"; a.className = "x-link ct-add"; share.insertAdjacentElement("afterend", a); }
+      const t = picked.has(keyOf(card.__x)) ? "✓ In catalog (tap to remove)" : "＋ Add to catalog";
+      if (a.textContent !== t) a.textContent = t;
+    }
+  }
+  function paint() {
+    AREAS.forEach(id => { const r = $(id); if (r) try { paintArea(r); } catch (e) { console.error("catalog.js:", e); } });
     $("ct-bar").style.display = picked.size ? "flex" : "none";
     $("ct-make").textContent = `Make catalog (${picked.size})`;
   }
@@ -57,7 +79,7 @@
   /* ---------- 2. what one card says ---------- */
   function build(key, e) {
     const same = i => i.productId === e.p && i.barcode === e.bc;
-    const family = e.bi || !e.v ? inventory.filter(same) : inventory.filter(i => i.vpn === e.v);
+    const family = !e.v ? inventory.filter(same) : inventory.filter(i => i.vpn === e.v);
     if (!family.length) return null;                  // no longer in today's file
     const stocked = family.filter(i => nz(i.closingSoh) > 0), use = stocked.length ? stocked : family;
     const x = use.find(same) || use[0];
@@ -68,9 +90,7 @@
     if (!low.now) notes.push("no price");
     if (!stocked.length) notes.push("not in stock");
     const d = clean(x.description).split(":");
-    let sizes = e.bi || !e.v ? [clean(sizeOf(x))] : sizeItemsFor(x).filter(i => nz(i.closingSoh) > 0).map(i => clean(sizeOf(i)));
-    sizes = sizes.filter((s, i, a) => s && a.indexOf(s) === i);
-    return { key, x, notes, sizes, brand: clean(x.brand), name: (d.length > 2 ? d.slice(2).join(":") : d.join(":")).trim(), code: x.vpn || x.productId,
+    return { key, x, notes, brand: clean(x.brand), name: (d.length > 2 ? d.slice(2).join(":") : d.join(":")).trim(), code: x.vpn || x.productId,
       now: low.now, was: low.was, pct: low.pct, retail: Math.min(...prices.map(p => p.retail)),
       from: new Set(prices.map(p => p.now)).size > 1, fromRetail: new Set(prices.map(p => p.retail)).size > 1 };
   }
@@ -93,8 +113,7 @@
       <div class="ct-fix"><a href="${esc(q)}" target="_blank" rel="noopener">Search Google</a><label>Add photo<input type="file" accept="image/*"></label></div>
       ${priceHtml(c)}
       <div class="ct-nm">${esc([c.brand, c.name].filter(Boolean).join(" "))}</div>
-      ${$("ct-code").checked ? `<div class="ct-sm">${esc(c.code)}</div>` : ""}
-      ${$("ct-size").checked && c.sizes.length ? `<div class="ct-sm">Sizes: ${esc(c.sizes.join(", "))}</div>` : ""}</div>`;
+      ${$("ct-code").checked ? `<div class="ct-sm">${esc(c.code)}</div>` : ""}</div>`;
   }
 
   /* ---------- 3. the catalog screen ---------- */
@@ -144,14 +163,15 @@
   /* ---------- 4. put it on the page ---------- */
   const st = document.createElement("style");
   st.textContent = `
-.kw-item[data-s]{display:flex!important;align-items:center}.kw-item[data-s] .kw-main{flex:1;text-align:left}
+.ct-row1{display:flex!important;align-items:center;gap:14px}.ct-row1 .kw-main{flex:1;min-width:0;text-align:left}.ct-row1 .x-th{margin-right:0}
+.rp-head.ct-row1{flex-wrap:wrap;gap:4px 12px}.rp-head.ct-row1 strong{flex:1}.rp-head.ct-row1 small{flex-basis:100%}
 .ct-ck{flex:0 0 28px;width:28px;height:28px;border:2px solid #98a2b3;border-radius:8px;background:#fff;position:relative;cursor:pointer}
 .ct-ck:before{content:"";position:absolute;inset:-14px -8px}
 .ct-ck[aria-checked=true]{background:#111827;border-color:#111827}
 .ct-ck[aria-checked=true]:after{content:"";position:absolute;left:8px;top:3px;width:6px;height:12px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
 .kw-item.ct-on{border-color:#111827;background:#f9fafb}
-@media(max-width:720px){.kw-item[data-s]{gap:8px;padding:10px 8px}.kw-item[data-s] .x-th{margin-right:0}}
-#ct-all{margin-top:14px}
+@media(max-width:720px){.kw-item.ct-row1{gap:8px;padding:10px 8px}}
+.ct-all{margin-top:14px}.ct-add{cursor:pointer;font-family:inherit;font-weight:600}
 .toast{pointer-events:none}
 #ct-bar{display:none;position:fixed;right:22px;bottom:22px;z-index:45;gap:8px;box-shadow:0 8px 30px rgba(0,0,0,.25);border-radius:14px;padding:8px;background:#fff}
 #ct{display:none;position:fixed;inset:0;z-index:200;background:#e4e7ec;overflow:auto;-webkit-overflow-scrolling:touch}
@@ -193,34 +213,41 @@
     <div id="ct" role="dialog" aria-modal="true" aria-label="Catalog"><div class="ct-top"><div class="ct-in">
       <div class="ct-row"><span id="ct-count"></span><button type="button" class="secondary" id="ct-close">Close</button><button type="button" class="primary" id="ct-print">Save as PDF</button></div>
       <div class="ct-row"><input id="ct-title" type="text" aria-label="Catalog title" placeholder="Catalog title">
-        <select id="ct-price" aria-label="Prices"><option value="both">Price now + old price</option><option value="now">Price now only</option><option value="retail">Retail price only</option><option value="none">No prices</option></select></div>
-      <div class="ct-row"><label><input type="checkbox" id="ct-code" checked>Item code</label><label><input type="checkbox" id="ct-size" checked>Sizes in stock</label></div>
+        <select id="ct-price" aria-label="Prices"><option value="both">Final + old price</option><option value="now">Final price only</option><option value="retail">Retail price only</option><option value="none">No prices</option></select></div>
+      <div class="ct-row"><label><input type="checkbox" id="ct-code" checked>Item code</label></div>
       <div id="ct-note" role="status"></div></div></div><div id="ct-pages"></div></div>`);
 
-  const area = $("resultArea");
   function tick(e) {
     const c = e.target.closest && e.target.closest(".ct-ck"); if (!c) return;
     if (e.type === "keydown" && e.key !== " " && e.key !== "Enter") return;
     e.preventDefault(); e.stopPropagation();          // ticking must not open the item
-    const r = rowItem(c.closest(".kw-item")); if (!r) return;
-    setPick(r, !picked.has(keyOf(r.x, r.bi))); paint();
+    const x = rowItem(c.closest(".ct-row1")); if (!x) return;
+    setPick(x, !picked.has(keyOf(x))); paint();
   }
-  area.addEventListener("click", tick, true);
-  area.addEventListener("keydown", tick, true);
-  area.addEventListener("click", e => {
-    if (!e.target.closest("#ct-all")) return;
-    const l = rows().map(rowItem).filter(Boolean), all = l.every(r => picked.has(keyOf(r.x, r.bi)));
-    l.forEach(r => setPick(r, !all)); paint();
+  // Draw straight after every change of a list (no waiting for the next screen refresh)
+  const watch = new MutationObserver(paint);
+  AREAS.forEach(id => {
+    const root = $(id); if (!root) return;
+    root.addEventListener("click", tick, true);
+    root.addEventListener("keydown", tick, true);
+    root.addEventListener("click", e => {
+      if (e.target.closest(".ct-all")) {
+        const l = rowsIn(root).map(r => r.x), all = l.every(x => picked.has(keyOf(x)));
+        l.forEach(x => setPick(x, !all)); paint();
+      } else if (e.target.closest(".ct-add")) {
+        const x = e.target.closest(".result-card").__x;
+        setPick(x, !picked.has(keyOf(x))); paint();
+      }
+    });
+    watch.observe(root, { childList: true, subtree: true });
   });
-  let raf = 0;
-  new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }).observe(area, { childList: true, subtree: true });
 
   $("ct-make").onclick = open;
   $("ct-clear").onclick = () => { picked.clear(); paint(); };
   $("ct-close").onclick = close;
   $("ct-print").onclick = print;
   $("ct-title").oninput = () => { const t = clean($("ct-title").value); document.querySelectorAll(".ct-page header").forEach(h => { h.textContent = t; }); document.title = (t || "The Deal") + " catalog"; };
-  ["ct-price", "ct-code", "ct-size"].forEach(i => { $(i).onchange = draw; });
+  ["ct-price", "ct-code"].forEach(i => { $(i).onchange = draw; });
   $("ct-pages").addEventListener("click", e => {
     const b = e.target.closest(".ct-x"); if (!b) return;
     picked.delete(b.closest(".ct-card").dataset.k); draw();
@@ -233,5 +260,6 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape" && $("ct").style.display === "block") close(); });
   window.addEventListener("beforeprint", () => document.body.classList.toggle("ct-printing", $("ct").style.display === "block"));
   window.addEventListener("afterprint", () => document.body.classList.remove("ct-printing"));
+  paint();
   window.XCATALOG = { picked, build, open, close };
 })();
