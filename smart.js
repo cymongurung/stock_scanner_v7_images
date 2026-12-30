@@ -271,6 +271,6 @@
       $("resultArea").scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
-  window.SMART = { parse, answer, matches, chips, render };
+  window.SMART = { parse, answer, matches, chips, render, current: () => ans };   // current: used by catalog.js
   mount();
 })();
