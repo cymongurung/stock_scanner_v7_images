@@ -106,6 +106,12 @@ table{width:100%;border-collapse:collapse;min-width:720px;background:#fff}th,td{
 /* Colors option */
 .color-item small.this{color:var(--green);font-weight:700}
 
+/* Color buttons */
+.color-chip{min-width:84px;max-width:130px}
+.color-chip b{font-size:13px;overflow-wrap:anywhere}
+.color-chip .x-color{width:60px;height:72px;margin-bottom:6px}
+.color-chip .x-color.no{display:none}
+
 /* Size grid */
 .size-grid{padding:16px 18px 6px;border-bottom:1px solid var(--line)}
 .size-grid label{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px}
@@ -192,3 +198,6 @@ table{width:100%;border-collapse:collapse;min-width:720px;background:#fff}th,td{
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:120;display:flex;align-items:center;justify-content:center;padding:12px}
 .lightbox img{max-width:100%;max-height:100%;object-fit:contain}
 .lb-close{position:absolute;top:14px;right:14px;border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer}
+
+/* readable stock number on the selected (black) size or color */
+.size-chip.current.in small,.size-chip.current.out small{color:#fff}

@@ -1,5 +1,5 @@
 // Version shown on the Data Status page, so you can check the new file is live
-const APP_VERSION = "v8 – Styles + photos";
+const APP_VERSION = "v9 – Color buttons + Camera";
 
 const STORAGE_KEY = "theDealInventoryV1";
 const META_KEY = "theDealInventoryMetaV1";
@@ -12,8 +12,8 @@ let pendingUpload = null;
 let activeVideoTrack = null;
 let activeZoom = null;
 
-// Voice Dictation state
-let isVoiceEnabled = true;
+// Voice Dictation state (off when the app opens; the Voice button turns it on)
+let isVoiceEnabled = false;
 
 const $ = id => document.getElementById(id);
 
@@ -254,8 +254,8 @@ function sizeItemsFor(product){
     return ra[0]-rb[0] || ra[1]-rb[1] || sizeOf(a).localeCompare(sizeOf(b));
   });
 }
-function sizeGridHtml(product, items){
-  if(items.length < 2) return "";
+function sizeGridHtml(product, items, least = 2){
+  if(items.length < least) return "";
   return `<div class="size-grid"><label>Sizes in this color — tap for details</label><div class="size-chips">${
     items.map((x,i) => {
       const q = Number(String(x.closingSoh).replace(/,/g,"")) || 0;
@@ -267,6 +267,7 @@ function sizeGridHtml(product, items){
 function showProduct(product){
   const related = inventory.filter(x => x.vpn && x.vpn === product.vpn);
   const sizeItems = sizeItemsFor(product);
+  const colors = colorGroups(product);
   
   // Determine consignment / supplier text
   const consignmentVal = (product.consignment || "").toLowerCase();
@@ -286,7 +287,8 @@ function showProduct(product){
         <div class="metric"><label>Daily Closing SOH</label><strong>${qty(product.closingSoh)}</strong></div>
         <div class="metric"><label>VPN</label><strong>${esc(product.vpn || "—")}</strong></div>
       </div>
-      ${sizeGridHtml(product, sizeItems)}
+      ${colorGridHtml(product, colors)}
+      ${sizeGridHtml(product, sizeItems, colors.length > 1 ? 1 : 2)}
       <div class="details">
         <div class="detail-row"><span>Product ID</span><strong>${
           product.productId
@@ -301,15 +303,15 @@ function showProduct(product){
       </div>
       <div class="actions">
         <button class="primary" id="relatedYes" ${related.length <= 1 ? "disabled":""}>YES — Related Items (${Math.max(related.length-1,0)})</button>
-        <button class="primary" id="colorsBtn" ${colorGroups(product).length <= 1 ? "disabled":""}>COLORS (${colorGroups(product).length})</button>
         <button class="secondary" id="clearResult">NO / Next Scan</button>
       </div>
       <div class="related" id="relatedArea"></div>
     </div>`;
-  document.querySelectorAll("#resultArea .size-chip").forEach(b =>
-    b.addEventListener("click", () => { showProduct(sizeItems[Number(b.dataset.i)]); $("resultArea").scrollIntoView({behavior:"smooth", block:"start"}); }));
+  document.querySelectorAll("#resultArea .size-chip[data-i]").forEach(b =>
+    b.addEventListener("click", () => switchProduct(sizeItems[Number(b.dataset.i)])));
+  document.querySelectorAll("#resultArea .color-chip").forEach(b =>
+    b.addEventListener("click", () => switchProduct(productOfColor(product, colors[Number(b.dataset.c)].vpn))));
   $("relatedYes").addEventListener("click",()=>showRelated(product));
-  $("colorsBtn").addEventListener("click",()=>showColors(product));
   $("clearResult").addEventListener("click",()=>clearResult());
 }
 
@@ -361,40 +363,42 @@ function colorGroups(product){
   const count = {};
   list.forEach(g => count[g.color] = (count[g.color]||0) + 1);
   list.forEach(g => { if(count[g.color] > 1) g.color = g.vpn.slice(style.length + 1); });
-  // this item's colour first, then in-stock colours, then the rest
+  // in-stock colours first, then A–Z, so the buttons stay in the same place when you tap them
   return list.sort((a,b) =>
-    (b.vpn===product.vpn) - (a.vpn===product.vpn) ||
     (b.soh>0) - (a.soh>0) ||
     a.color.localeCompare(b.color));
 }
 
-function showColors(product){
-  const groups = colorGroups(product);
-  $("relatedArea").innerHTML = `
-    <h3>Colors — Style ${esc(vpnStyle(product.vpn))}</h3>
-    <div class="kw-list" style="padding:0">${groups.map((g,i)=>`
-      <button class="kw-item" data-i="${i}">
-        <span class="kw-main">
-          <strong>${esc(g.color)}</strong>
-          <small class="${g.vpn===product.vpn?'this':''}">${g.vpn===product.vpn?"This item's color • ":""}${esc(g.vpn)}</small>
-        </span>
-        <span class="kw-side">
-          <strong>SOH ${qty(g.soh)}</strong>
-          <small>${g.sizes} size${g.sizes===1?"":"s"}</small>
-        </span>
-      </button>`).join("")}</div>`;
-  document.querySelectorAll("#relatedArea .kw-item").forEach(b =>
-    b.addEventListener("click", () => showColorItems(product, groups[Number(b.dataset.i)])));
-  $("relatedArea").scrollIntoView({behavior:"smooth", block:"start"});
+// One block per colour, shown above the sizes. Tap a colour and the price, sizes, barcode and photo change to it.
+function colorGridHtml(product, groups){
+  if(groups.length < 2) return "";
+  return `<div class="size-grid color-grid"><label>Colors (${groups.length}) — tap to change</label><div class="size-chips">${
+    groups.map((g,i) => {
+      const item = inventory.find(x => x.vpn === g.vpn);
+      const pic = window.XTRAS ? XTRAS.photo(item, "x-color") : "";
+      return `<button class="size-chip color-chip ${g.soh>0?"in":"out"} ${g.vpn===product.vpn?"current":""}" data-c="${i}">${pic}<b>${esc(g.color || g.vpn)}</b><small>${qty(g.soh)} pcs</small></button>`;
+    }).join("")
+  }</div></div>`;
 }
 
-function showColorItems(product, g){
-  const list = inventory.filter(x => x.vpn === g.vpn);
-  $("relatedArea").innerHTML = `
-    <button class="secondary" id="colorsBack" style="margin:0 0 12px">← Back to colors</button>
-    <h3>Color ${esc(g.color)} — ${esc(g.vpn)}</h3>` + itemsTable(list);
-  $("colorsBack").addEventListener("click", () => showColors(product));
-  $("relatedArea").scrollIntoView({behavior:"smooth", block:"start"});
+// Open a colour: keep the same size if that colour has it in stock, otherwise the first size in stock
+function productOfColor(product, vpn){
+  const list = inventory.filter(x => x.vpn === vpn).sort((a,b) => {
+    const ra = sizeRank(sizeOf(a)), rb = sizeRank(sizeOf(b));
+    return ra[0]-rb[0] || ra[1]-rb[1];
+  });
+  const inStock = list.filter(x => num(x.closingSoh) > 0);
+  return inStock.find(x => sizeOf(x) === sizeOf(product)) || inStock[0] || list[0];
+}
+
+// Show another size or colour in the same card, keeping the "← Back" button and the place on the screen
+function switchProduct(product){
+  const back = document.querySelector("#resultArea .kw-back");
+  const y = window.scrollY;
+  showProduct(product);
+  const card = document.querySelector("#resultArea .result-card");
+  if(back && card) card.insertBefore(back, card.firstChild);
+  window.scrollTo(0, y);
 }
 
 function search(){
@@ -417,6 +421,7 @@ function search(){
 const KEYWORD_MAX_RESULTS = 50;
 
 function keywordSearch(){
+  clearTimeout(keywordTimer);   // stop a late automatic search from closing the item you just opened
   const words = clean($("keywordInput").value).toLowerCase().split(/\s+/).filter(Boolean);
   if(!words.length){ $("resultArea").innerHTML = ""; return; }
 

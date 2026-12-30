@@ -31,7 +31,7 @@
     <input type="file" id="camFileShot" accept="image/*" capture="environment" hidden>
     <input type="file" id="camFilePick" accept="image/*" hidden>
     <div id="camEdit" class="hidden">
-      <p class="hint">Drag the corners so the box is around the item only.</p>
+      <p class="hint">Drag the corners so the box is close around the item. Leave out the text and the edges of the phone.</p>
       <div class="cam-stage" id="camStage"><canvas id="camCanvas"></canvas>
         <div class="cam-box" id="camBox"><i data-c="tl"></i><i data-c="tr"></i><i data-c="bl"></i><i data-c="br"></i></div></div>
       <button class="primary big" id="camFind">Find item</button>
@@ -187,7 +187,7 @@
   }
   // IMPORTANT: prepare() must do the same steps as prepare() in build_photo_index.py
   const MEAN = [.485, .456, .406], STD = [.229, .224, .225], N = 224;
-  function prepare() {
+  function prepare(box) {
     const sx = Math.round(box.x * canvas.width), sy = Math.round(box.y * canvas.height),
       sw = Math.max(8, Math.round(box.w * canvas.width)), sh = Math.max(8, Math.round(box.h * canvas.height));
     const c = document.createElement("canvas"); c.width = sw; c.height = sh;
@@ -212,13 +212,18 @@
     const ix = await loadIndex(); if (!ix) return null;
     const s = await session(ix.model);
     msg("Comparing photos…"); await new Promise(r => setTimeout(r, 30));
-    const res = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", prepare(), [1, 3, N, N]) });
-    const v = res[s.outputNames[0]].data.slice(0, ix.dim);
-    let len = 0; for (const n of v) len += n * n; len = Math.sqrt(len) || 1;
+    // look twice: the whole box, and a little further inside it. A loose box then still finds the item.
+    const looks = [];
+    for (const b of [box, { x: box.x + box.w * .09, y: box.y + box.h * .16, w: box.w * .82, h: box.h * .76 }]) {
+      const res = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", prepare(b), [1, 3, N, N]) });
+      const v = res[s.outputNames[0]].data.slice(0, ix.dim);
+      let len = 0; for (const n of v) len += n * n;
+      looks.push(v.map(n => n / (Math.sqrt(len) || 1)));
+    }
     return ix.items.map((it, i) => {
-      let dot = 0, l2 = 0;
-      for (let j = 0; j < ix.dim; j++) { const b = ix.vec[i * ix.dim + j]; dot += b * v[j]; l2 += b * b; }
-      return { vpn: it[0], brand: it[1], name: it[2], pid: it[3], url: it[4], sim: dot / (len * (Math.sqrt(l2) || 1)) };
+      const dot = looks.map(() => 0); let l2 = 0;
+      for (let j = 0; j < ix.dim; j++) { const b = ix.vec[i * ix.dim + j]; l2 += b * b; looks.forEach((v, k) => { dot[k] += b * v[j]; }); }
+      return { vpn: it[0], brand: it[1], name: it[5] || it[2], pid: it[3], url: it[4], sim: Math.max(...dot) / (Math.sqrt(l2) || 1) };
     });
   }
 
@@ -238,7 +243,7 @@
     });
     return m;
   }
-  function scoreText(text, styles) {
+  function scoreText(text, styles, webNames) {         // webNames: the product names used on the website
     const t = " " + flat(text) + " ", words = new Set(t.trim().split(" ").filter(w => w.length > 2 && !SKIP.has(w)));
     const codes = new Set((text.match(/\d[\d ]{6,}\d/g) || []).map(c => c.replace(/ /g, "")).concat(text.match(/\d{7,14}/g) || []).map(X.z).filter(Boolean));
     const prices = new Set((text.replace(/(\d)[, ](?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d{1,2})?/g) || []).map(Number).filter(n => n >= 20));
@@ -246,7 +251,7 @@
     styles.forEach(s => {
       const x = s.items[0], b = flat(x.brand);
       if (!brandHit.has(b)) brandHit.set(b, b.length > 1 && t.includes(" " + b + " "));
-      const w = new Set(flat(nameOf(x)).split(" ").filter(q => q.length > 2 && !SKIP.has(q) && !/^\d+$/.test(q)));
+      const w = new Set(flat(nameOf(x) + " " + (webNames.get(s.key) || "")).split(" ").filter(q => q.length > 2 && !SKIP.has(q) && !/^\d+$/.test(q)));
       names.set(s.key, w); w.forEach(q => df.set(q, (df.get(q) || 0) + 1));
     });
     const out = new Map(), all = styles.size || 1;
@@ -292,8 +297,8 @@
         const ix = await loadIndex().catch(() => null), all = new Map(styles);
         // website items that are not in today's file are read too, so the app can say so instead of showing a wrong item
         if (ix) ix.items.forEach(it => { if (!all.has(it[0])) all.set(it[0], { key: it[0], items: [{ vpn: it[0], brand: it[1], description: it[2], productId: it[3] }] }); });
-        texts = scoreText(await readText(), all);
-        if (ix) ix.items.forEach(it => { if (!styles.has(it[0])) webOnly.set(it[0], { vpn: it[0], brand: it[1], name: it[2], pid: it[3], url: it[4] }); });
+        texts = scoreText(await readText(), all, new Map(ix ? ix.items.map(it => [it[0], it[5] || ""]) : []));
+        if (ix) ix.items.forEach(it => { if (!styles.has(it[0])) webOnly.set(it[0], { vpn: it[0], brand: it[1], name: it[5] || it[2], pid: it[3], url: it[4] }); });
       } catch (e) { console.error(e); problems.push("The text could not be read (check your internet)."); }
       const sure = texts && [...texts.values()].some(t => t.exact);
       if (!sure) {
@@ -317,7 +322,7 @@
   }
   function showMatches() {
     const none = `<div class="cam-none"><p class="hint">Not here? The item may have no website photo yet. Move the box closer around the item and try again, or search by name.</p>
-      <div class="actions"><button class="secondary" id="camByName">Search by name</button><a class="secondary sp-btn" style="color:inherit" href="https://lens.google.com/" target="_blank" rel="noopener">Open Google Lens</a></div></div>`;
+      <div class="actions"><button class="secondary" id="camByName">Search by name</button></div></div>`;
     el("camResult").innerHTML = `<div class="result-card"><div class="result-head"><h2>${last.length ? (last[0].exact ? "Item code found" : "Tap the correct item") : "No match found"}</h2>
       <p>${last.length ? "Best match first." : "I could not find this item. This does not mean it is out of stock."}</p></div>
       ${last.length ? `<div class="cam-grid">${last.map(card).join("")}</div>` : ""}${none}</div>`;

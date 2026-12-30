@@ -5,10 +5,11 @@ Run on your computer (needs internet), in the same folder as index.html:
     python build_photo_index.py today_stock.csv FOOTWEAR     <- one department
     python build_photo_index.py today_stock.csv ALL          <- every department (takes much longer)
 Safe to stop and run again: styles already done are skipped, so run it when new items arrive.
-It uses images.csv (from fetch_images.py) when that file is here, and otherwise the website's photo address.
+It searches the website for each item number, because one photo is shared by all sizes of a style and is
+saved under only one of their numbers. It also keeps the website's product name, which customers' screenshots show.
 Then upload photo-index.json and photo-model.onnx to your GitHub repo.
 """
-import base64, csv, io, json, os, pathlib, sys, time, urllib.error, urllib.request
+import base64, csv, html, io, json, os, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
 import numpy as np
 from PIL import Image
 
@@ -18,6 +19,8 @@ MODEL_ID = "dinov2-small-q8"
 MODEL_URL = "https://huggingface.co/Xenova/dinov2-small/resolve/main/onnx/model_quantized.onnx"
 BASE = ("https://www.thedealoutlet.com/dw/image/v2/BGBX_PRD/on/demandware.static/-/"
         "Sites-thedealoutlet-master-catalog/default/images/")
+SEARCH = "https://www.thedealoutlet.com/ae-en/search?q="
+TILE = re.compile(r"<img\b[^>]*\btile-image\b[^>]*>", re.I)
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
 SKIP_DEPTS = {"PLV", "GWP", "SERVICE MATERIAL"}
 MEAN, STD, N = np.array([.485, .456, .406]), np.array([.229, .224, .225]), 224
@@ -26,6 +29,17 @@ MEAN, STD, N = np.array([.485, .456, .406]), np.array([.229, .224, .225]), 224
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
         return r.read()
+
+
+def search_site(item):
+    """item number -> (photo address, website product name), or None"""
+    page = get(SEARCH + urllib.parse.quote(item)).decode("utf-8", "replace")
+    for tag in TILE.findall(page):
+        src = re.search(r'\ssrc="([^"]+/images/\d+_1\.jpg)', tag)
+        if src:
+            alt = re.search(r'\salt="([^"]*)"', tag)
+            return html.unescape(src[1]) + "?sw=669&sh=1124", html.unescape(alt[1]).strip() if alt else ""
+    return None
 
 
 def prepare(im):
@@ -116,10 +130,19 @@ def main():
         for n, vpn in enumerate(todo, 1):
             s, ok = styles[vpn], False
             ids = sorted(s["ids"])
-            for url in ([links[vpn]] if vpn in links else []) + [f"{BASE}{i}_1.jpg?sw=669&sh=1124" for i in ids[:6]]:
+            # try the website search first, then images.csv, then the plain photo address
+            tries = [("search", i) for i in ids[:6]] + ([("photo", links[vpn])] if vpn in links else [])
+            tries += [("photo", f"{BASE}{i}_1.jpg?sw=669&sh=1124") for i in ids[:6]]
+            for kind, url in tries:
+                web_name = ""
                 try:
+                    if kind == "search":
+                        hit = search_site(url)
+                        if not hit:
+                            continue
+                        url, web_name = hit
                     v = fingerprint(session, Image.open(io.BytesIO(get(url))))
-                    done[vpn] = ([vpn, s["brand"], s["name"], ids[0], url], v)
+                    done[vpn] = ([vpn, s["brand"], s["name"], ids[0], url, web_name], v)
                     ok = True
                     break
                 except urllib.error.HTTPError as e:

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>The Deal Stock Scanner</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
 onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';document.head.appendChild(s);"></script>
 </head>
@@ -36,8 +36,8 @@ onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/
 <div class="scanner-card">
 <div class="card-header-actions">
 <button class="primary big" id="openScanner">📷 Scan Barcode</button>
-<button class="voice-btn active" id="voiceToggle" title="Toggle Audio Voice Dictation">
-🔊 Voice: ON
+<button class="voice-btn" id="voiceToggle" title="Toggle Audio Voice Dictation">
+🔇 Voice: OFF
 </button>
 </div>
 <div id="reader" class="reader hidden"></div>
@@ -186,15 +186,15 @@ placeholder="Type keywords, e.g. black sneaker" autocomplete="off">
 </div>
 </div>
 <div class="toast" id="toast"></div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=9"></script>
 <!-- NEW: extra discount data, fixture locations, photos + smart question box (added after app.js) -->
 <script src="promo-data.js?v=11"></script>
 <script src="fixture-data.js?v=10"></script>
 <script src="extras.js?v=13"></script>
-<script src="smart.js?v=3"></script>
+<script src="smart.js?v=4"></script>
 <script src="share.js?v=1"></script>
 <script src="siocs.js?v=1"></script>
 <script src="scanner2.js?v=1"></script>
-<script src="camera.js?v=1"></script>
+<script src="camera.js?v=3"></script>
 </body>
 </html>

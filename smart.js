@@ -251,14 +251,11 @@
     card.insertAdjacentHTML("beforeend", `<div class="or"><span>OR ASK A QUESTION</span></div>
       <div class="search-row"><input id="x-ask" type="text" placeholder="e.g. size 42 black under 300" autocomplete="off"><button class="primary" id="x-askBtn">Ask</button><button class="secondary" id="x-mic" title="Speak" hidden>🎤</button></div>
       <div class="x-ex">${ex.map(e => `<span class="x-chip" data-ex="${esc(e)}">${esc(e)}</span>`).join("")}</div>
-      <div class="search-row" style="margin-top:8px"><button class="secondary" id="x-lens" style="flex:1">📷 Find by photo (Google Lens)</button></div>
-      <p class="hint">Customer has a photo? Tap the button, pick the photo, and look for the brand and a style code (like 1011378-1A00619) or a The Deal page (its address ends with the item code). Then type or paste that code in the box above.</p>
       <p class="hint">Works with: size, colour, brand, price (under / over / between), extra % off, in stock, top 10, cheapest, most sold, fixture number.</p>`);
     const st = document.createElement("style");
     st.textContent = ".x-chip{display:inline-block;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:999px;padding:3px 10px;margin:6px 6px 0 0;font-size:13px;cursor:pointer}.x-ex{margin-top:2px}.x-chip.on{background:#3730a3;color:#fff;border-color:#3730a3}.x-tools{margin-top:8px;font-size:13px;color:#475467}.x-fxh{margin:14px 0 4px;padding:7px 12px;background:#1d4ed8;color:#fff;border-radius:10px;font-weight:700}.x-fxh small{font-weight:400;opacity:.9;margin-left:8px}.x-fxb{display:inline-block;margin-top:3px;padding:1px 9px;border-radius:8px;background:#dbeafe;color:#1d3a8a;font-size:13px;font-weight:700}";
     document.head.appendChild(st);
     $("x-askBtn").onclick = () => ask();
-    $("x-lens").onclick = () => window.open("https://lens.google.com/", "_blank", "noopener");
     $("x-ask").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
     card.addEventListener("click", e => { const c = e.target.closest("[data-ex]"); if (c) { $("x-ask").value = c.dataset.ex; ask(); } });
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
